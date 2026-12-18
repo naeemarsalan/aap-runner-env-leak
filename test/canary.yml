@@ -1,0 +1,47 @@
+---
+- name: Credential leak canary
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    from_env: "{{ lookup('env', 'ZZ_SECRET') }}"
+    secret_file: "{{ lookup('env', 'ZZ_SECRET_FILE') }}"
+    from_file: "{{ lookup('file', secret_file) if secret_file else '' }}"
+    from_extra: "{{ zz_secret | default('') }}"
+    resolved: "{{ from_extra or from_file or from_env }}"
+  tasks:
+    - name: Report which sources hold the secret (lengths only)
+      ansible.builtin.debug:
+        msg: "env={{ from_env | length }} file={{ from_file | length }} extra={{ from_extra | length }}"
+
+    - name: Module reads secret from task environment (no_log)
+      environment:
+        ZZ_MODULE_SECRET: "{{ resolved }}"
+      ansible.builtin.shell: 'printf %s "$ZZ_MODULE_SECRET" | wc -c'
+      register: with_nolog
+      no_log: true
+      changed_when: false
+
+    - name: Module reads secret from task environment (no no_log)
+      environment:
+        ZZ_MODULE_SECRET: "{{ resolved }}"
+      ansible.builtin.shell: 'printf %s "$ZZ_MODULE_SECRET" | wc -c'
+      register: without_nolog
+      changed_when: false
+
+    - name: Module saw this many characters
+      ansible.builtin.debug:
+        msg: "nolog={{ with_nolog.stdout }} plain={{ without_nolog.stdout }}"
+
+    - name: Secret passed as a no_log module parameter
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9/
+        url_username: zzuser
+        url_password: "{{ resolved }}"
+        force_basic_auth: true
+      register: uri_result
+      failed_when: false
+
+    - name: Hold the pod so its log can be captured
+      ansible.builtin.wait_for:
+        timeout: 12

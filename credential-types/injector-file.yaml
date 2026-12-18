@@ -1,0 +1,8 @@
+# Safe: only the file path is in the environment.
+# In the playbook:  password: "{{ lookup('file', lookup('env', 'MY_PASSWORD_FILE')) }}"
+file:
+  template: '{{ password }}'
+env:
+  MY_HOST: '{{ host }}'
+  MY_USER: '{{ username }}'
+  MY_PASSWORD_FILE: '{{ tower.filename }}'

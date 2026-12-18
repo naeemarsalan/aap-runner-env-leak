@@ -1,0 +1,31 @@
+output: default
+description: Mask every value under "env" and "ansible_env" in AAP log events. Events are kept.
+functions:
+  - id: code
+    filter: "true"
+    description: mask env and ansible_env values
+    conf:
+      code: |
+        const KEYS = ['env', 'ansible_env'];
+        let masked = false;
+        const mask = (node) => {
+          if (node === null || typeof node !== 'object') return;
+          for (const k of Object.keys(node)) {
+            const v = node[k];
+            if (KEYS.includes(k) && v && typeof v === 'object') {
+              for (const name of Object.keys(v)) v[name] = 'REDACTED';
+              masked = true;
+            } else {
+              mask(v);
+            }
+          }
+        };
+        if (typeof __e._raw === 'string' && __e._raw.trim().startsWith('{')) {
+          try {
+            const o = JSON.parse(__e._raw);
+            mask(o);
+            // a task that returned the environment usually printed it too
+            if (masked && typeof o.stdout === 'string') o.stdout = 'REDACTED';
+            if (masked) __e._raw = JSON.stringify(o);
+          } catch (err) { /* not JSON: leave as is */ }
+        }

@@ -1,0 +1,61 @@
+# OpenShift Logging 6 (observability.openshift.io/v1). Tested on Logging 6.5.
+# Keeps the ansible-runner records in the log platform and removes only the
+# credentials: the env object, the base64 artifact payload, and -vvv EXEC
+# lines that carry environment assignments.
+# Merge the inputs, filters and runner pipeline into your existing
+# ClusterLogForwarder; do not apply this file as it is. Replace the namespace,
+# output and names with your own.
+apiVersion: observability.openshift.io/v1
+kind: ClusterLogForwarder
+metadata:
+  name: collector
+  namespace: openshift-logging
+spec:
+  serviceAccount:
+    name: collector
+  inputs:
+    - name: apps-without-runner        # everything except the runner container
+      type: application
+      application:
+        excludes:
+          - namespace: aap
+            container: worker
+    - name: runner-only                # only the runner container
+      type: application
+      application:
+        includes:
+          - namespace: aap
+            container: worker
+  filters:
+    - name: drop-runner-payload
+      type: drop
+      drop:
+        - test:                        # base64 zip payload (holds a copy of the env)
+            - field: .message
+              matches: '^[A-Za-z0-9+/=]{200,}'
+        - test:                        # -vvv lines like: EXEC /bin/sh -c 'VAR=value ...'
+            - field: .message
+              matches: "EXEC /bin/sh -c .[A-Za-z_][A-Za-z0-9_]*="
+    - name: parse-json                 # runner lines are JSON; moves them to .structured
+      type: parse
+    - name: prune-runner-env           # remove only the env object
+      type: prune
+      prune:
+        in: [.structured.env]
+  outputs:
+    - name: splunk
+      type: splunk
+      splunk:
+        url: https://splunk-hec.example.com:8088
+        authentication:
+          token:
+            secretName: splunk-hec
+            key: hecToken
+  pipelines:
+    - name: apps-to-splunk
+      inputRefs: [apps-without-runner]
+      outputRefs: [splunk]
+    - name: runner-to-splunk
+      inputRefs: [runner-only]
+      filterRefs: [drop-runner-payload, parse-json, prune-runner-env]   # order matters
+      outputRefs: [splunk]

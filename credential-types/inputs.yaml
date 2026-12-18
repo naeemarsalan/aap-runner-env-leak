@@ -1,0 +1,13 @@
+# Input configuration, shared by all three injector examples.
+fields:
+  - id: host
+    type: string
+    label: Host
+  - id: username
+    type: string
+    label: Username
+  - id: password
+    type: string
+    label: Password
+    secret: true
+required: [host, username, password]

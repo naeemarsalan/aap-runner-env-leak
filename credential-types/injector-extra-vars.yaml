@@ -1,0 +1,7 @@
+# Safe: the password goes to a file passed as -e @<path>.
+# In the playbook:  password: "{{ my_password }}"
+env:
+  MY_HOST: '{{ host }}'
+  MY_USER: '{{ username }}'
+extra_vars:
+  my_password: '{{ password }}'

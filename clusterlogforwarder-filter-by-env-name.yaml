@@ -1,0 +1,86 @@
+# OpenShift Logging 6 (observability.openshift.io/v1). Tested on Logging 6.5.
+# Filter by environment variable NAME instead of removing the whole env object.
+# Two variants; pick one pipeline. Both need the runner container on its own
+# input, and both must still drop the base64 payload (it holds a copy of the env)
+# and the -vvv EXEC lines.
+# Merge into your existing ClusterLogForwarder; do not apply this file as it is.
+#
+# The prune filter takes exact field paths only. A wildcard such as
+# .structured.env.TEST_* is rejected by the operator, so "TEST*" can only be
+# matched with a drop filter, which removes the whole record.
+apiVersion: observability.openshift.io/v1
+kind: ClusterLogForwarder
+metadata:
+  name: collector
+  namespace: openshift-logging
+spec:
+  serviceAccount:
+    name: collector
+  inputs:
+    - name: apps-without-runner
+      type: application
+      application:
+        excludes:
+          - namespace: aap
+            container: worker
+    - name: runner-only
+      type: application
+      application:
+        includes:
+          - namespace: aap
+            container: worker
+  filters:
+    - name: drop-runner-payload
+      type: drop
+      drop:
+        - test:
+            - field: .message
+              matches: '^[A-Za-z0-9+/=]{200,}'
+        - test:                               # -vvv lines like: EXEC /bin/sh -c 'VAR=value ...'
+            - field: .message
+              matches: "EXEC /bin/sh -c .[A-Za-z_][A-Za-z0-9_]*="
+
+    # Variant A: remove named variables, keep the rest of env.
+    - name: parse-json
+      type: parse
+    - name: prune-named-env-vars
+      type: prune
+      prune:
+        in:
+          - .structured.env.TEST_FOO_BAR      # one line per variable, exact names
+          - .structured.env.TEST_FOO_BAZ
+
+    # Variant B: drop the whole "starting" record if any env name matches TEST*.
+    - name: drop-starting-if-env-matches
+      type: drop
+      drop:
+        - test:                               # both tests must match
+            - field: .message
+              matches: '"status": ?"starting"'
+            - field: .message
+              matches: '"TEST[A-Za-z0-9_]*": ?"'
+  outputs:
+    - name: splunk
+      type: splunk
+      splunk:
+        url: https://splunk-hec.example.com:8088
+        authentication:
+          token:
+            secretName: splunk-hec
+            key: hecToken
+  pipelines:
+    - name: apps-to-splunk
+      inputRefs: [apps-without-runner]
+      outputRefs: [splunk]
+
+    # Variant A pipeline
+    - name: runner-named-vars-removed
+      inputRefs: [runner-only]
+      filterRefs: [drop-runner-payload, parse-json, prune-named-env-vars]
+      outputRefs: [splunk]
+
+    # Variant B pipeline (use instead of A, not as well as)
+    # - name: runner-drop-on-pattern
+    #   inputRefs: [runner-only]
+    #   filterRefs: [drop-runner-payload, drop-starting-if-env-matches, parse-json]
+    #   outputRefs: [splunk]

@@ -1,0 +1,5 @@
+# Leaks: the password is printed in runner's "starting" line.
+env:
+  MY_HOST: '{{ host }}'
+  MY_USER: '{{ username }}'
+  MY_PASSWORD: '{{ password }}'
